@@ -194,30 +194,52 @@ export default async function VenueDetailPage({
           </ol>
         </nav>
 
-        {/* ── Photo Gallery ── */}
+        {/* ── Map + Photo Gallery ── */}
         <section className="max-w-7xl mx-auto px-6 mb-10">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 rounded-2xl overflow-hidden h-80 md:h-105">
-            <div className="md:col-span-2 md:row-span-2 relative">
-              <Image
-                src={venue.images[0]}
-                alt={venue.alt}
-                fill
-                className="object-cover"
-                priority
-                sizes="(max-width: 768px) 100vw, 50vw"
-              />
-            </div>
-            {venue.images.slice(1, 3).map((img, i) => (
-              <div key={i} className="relative hidden md:block">
-                <Image
-                  src={img}
-                  alt={`${venue.name} photo ${i + 2}`}
-                  fill
-                  className="object-cover"
-                  sizes="25vw"
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 h-auto lg:h-[420px]">
+            {/* Left: Map */}
+            <div className="relative rounded-2xl overflow-hidden min-h-[280px] lg:min-h-0 border border-slate-200 dark:border-white/10">
+              <div className="absolute inset-0 z-10">
+                <VenueMapWrapper
+                  lat={venue.lat}
+                  lng={venue.lng}
+                  name={venue.name}
+                  address={venue.address}
                 />
               </div>
-            ))}
+              {/* Address overlay */}
+              <div className="absolute bottom-4 left-4 right-4 z-20 pointer-events-none">
+                <div className="inline-flex items-center gap-1.5 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm px-4 py-2.5 rounded-xl shadow-lg pointer-events-auto">
+                  <span className="material-symbols-outlined text-primary text-base" aria-hidden="true">location_on</span>
+                  <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">{venue.address}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Photos */}
+            <div className="grid grid-cols-2 gap-3 rounded-2xl overflow-hidden min-h-[280px] lg:min-h-0">
+              <div className="col-span-2 relative">
+                <Image
+                  src={venue.images[0]}
+                  alt={venue.alt}
+                  fill
+                  className="object-cover"
+                  priority
+                  sizes="(max-width: 1024px) 100vw, 50vw"
+                />
+              </div>
+              {venue.images.slice(1, 3).map((img, i) => (
+                <div key={i} className="relative hidden md:block">
+                  <Image
+                    src={img}
+                    alt={`${venue.name} photo ${i + 2}`}
+                    fill
+                    className="object-cover"
+                    sizes="25vw"
+                  />
+                </div>
+              ))}
+            </div>
           </div>
         </section>
 
@@ -554,25 +576,6 @@ export default async function VenueDetailPage({
                     </p>
                   </div>
                 </div>
-              </div>
-
-              {/* ── Location ── */}
-              <div>
-                <h2 className="text-xl font-bold mb-2">Location</h2>
-                <p className="text-sm text-slate-500 dark:text-slate-400 mb-4 flex items-center gap-1.5">
-                  <span
-                    className="material-symbols-outlined text-base"
-                    aria-hidden="true">
-                    location_on
-                  </span>
-                  {venue.address}
-                </p>
-                <VenueMapWrapper
-                  lat={venue.lat}
-                  lng={venue.lng}
-                  name={venue.name}
-                  address={venue.address}
-                />
               </div>
 
               {/* ── Reviews ── */}
