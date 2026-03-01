@@ -17,31 +17,35 @@ export default function RegisterPage() {
   const [role, setRole] = useState<"customer" | "owner">("customer");
   const [agreed, setAgreed] = useState(false);
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
   if (user) {
     router.replace(user.role === "owner" ? "/dashboard" : "/account");
     return null;
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
     if (!agreed) {
       setError("Please agree to the terms.");
       return;
     }
-    const username = email.split("@")[0] + Math.floor(Math.random() * 100);
-    const result = register({
-      username,
-      password,
-      name: `${firstName} ${lastName}`.trim(),
-      email,
-      role,
-    });
-    if (result.success) {
-      router.push(result.role === "owner" ? "/dashboard" : "/account");
-    } else {
-      setError(result.error ?? "Registration failed");
+    setLoading(true);
+    try {
+      const result = await register({
+        password,
+        name: `${firstName} ${lastName}`.trim(),
+        email,
+        role,
+      });
+      if (result.success) {
+        router.push(result.role === "owner" ? "/dashboard" : "/account");
+      } else {
+        setError(result.error ?? "Registration failed");
+      }
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -237,8 +241,9 @@ export default function RegisterPage() {
 
               <button
                 type="submit"
-                className="w-full bg-primary text-white font-bold py-3.5 rounded-xl hover:bg-primary-hover transition-colors shadow-lg shadow-primary/20">
-                Create account
+                disabled={loading}
+                className="w-full bg-primary text-white font-bold py-3.5 rounded-xl hover:bg-primary-hover transition-colors shadow-lg shadow-primary/20 disabled:opacity-60 disabled:cursor-not-allowed">
+                {loading ? "Creating account…" : "Create account"}
               </button>
             </form>
           </div>

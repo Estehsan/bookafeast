@@ -10,9 +10,10 @@ import { useAuth } from "@/lib/auth";
 export default function LoginPage() {
   const router = useRouter();
   const { login, user } = useAuth();
-  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
   // If already logged in, redirect based on role
   if (user) {
@@ -20,14 +21,19 @@ export default function LoginPage() {
     return null;
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    const result = login(username, password);
-    if (result.success) {
-      router.push(result.role === "owner" ? "/dashboard" : "/account");
-    } else {
-      setError(result.error ?? "Login failed");
+    setLoading(true);
+    try {
+      const result = await login(email, password);
+      if (result.success) {
+        router.push(result.role === "owner" ? "/dashboard" : "/account");
+      } else {
+        setError(result.error ?? "Login failed");
+      }
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -101,17 +107,18 @@ export default function LoginPage() {
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label
-                  htmlFor="login-username"
+                  htmlFor="login-email"
                   className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400 block mb-1.5">
-                  Username
+                  Email
                 </label>
                 <input
-                  id="login-username"
-                  type="text"
-                  placeholder="Enter your username"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  id="login-email"
+                  type="email"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                   required
+                  autoComplete="email"
                   className="w-full bg-slate-50 dark:bg-slate-800 rounded-xl px-4 py-3 border border-slate-200 dark:border-white/10 text-sm font-medium text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
                 />
               </div>
@@ -140,36 +147,11 @@ export default function LoginPage() {
               </div>
               <button
                 type="submit"
-                className="w-full bg-primary text-white font-bold py-3.5 rounded-xl hover:bg-primary-hover transition-colors shadow-lg shadow-primary/20">
-                Sign in
+                disabled={loading}
+                className="w-full bg-primary text-white font-bold py-3.5 rounded-xl hover:bg-primary-hover transition-colors shadow-lg shadow-primary/20 disabled:opacity-60 disabled:cursor-not-allowed">
+                {loading ? "Signing in…" : "Sign in"}
               </button>
             </form>
-
-            {/* Demo hints */}
-            <div className="mt-4 p-3 bg-primary/5 dark:bg-primary/10 rounded-xl border border-primary/20 space-y-1.5">
-              <p className="text-xs text-slate-600 dark:text-slate-400 text-center">
-                <span className="font-bold text-primary">Owner Demo:</span>{" "}
-                <code className="bg-primary/10 px-1.5 py-0.5 rounded font-mono text-primary">
-                  edwin
-                </code>{" "}
-                /{" "}
-                <code className="bg-primary/10 px-1.5 py-0.5 rounded font-mono text-primary">
-                  admin
-                </code>
-              </p>
-              <p className="text-xs text-slate-600 dark:text-slate-400 text-center">
-                <span className="font-bold text-blue-600 dark:text-blue-400">
-                  Customer Demo:
-                </span>{" "}
-                <code className="bg-blue-100 dark:bg-blue-900/30 px-1.5 py-0.5 rounded font-mono text-blue-600 dark:text-blue-400">
-                  sarah
-                </code>{" "}
-                /{" "}
-                <code className="bg-blue-100 dark:bg-blue-900/30 px-1.5 py-0.5 rounded font-mono text-blue-600 dark:text-blue-400">
-                  pass123
-                </code>
-              </p>
-            </div>
           </div>
 
           <p className="text-center text-sm text-slate-500 dark:text-slate-400 mt-6">
