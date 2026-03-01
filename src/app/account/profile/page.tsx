@@ -137,7 +137,7 @@ export default function ProfilePage() {
           </div>
           <div className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-white/5">
             <span className="text-slate-500 dark:text-slate-400">Username</span>
-            <span className="font-bold">{user.username || "—"}</span>
+            <span className="font-bold">{user.email || "—"}</span>
           </div>
           <div className="flex items-center justify-between py-2">
             <span className="text-slate-500 dark:text-slate-400">

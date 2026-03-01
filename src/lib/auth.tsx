@@ -1,12 +1,13 @@
 "use client";
 
-import { createContext, use, useState, ReactNode } from "react";
+import { createContext, use, useEffect, useState, ReactNode } from "react";
+import { createBrowserClient } from "@supabase/ssr";
+import type { Database } from "./supabase/types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface User {
   id: string;
-  username: string;
   name: string;
   email: string;
   role: "owner" | "customer";
@@ -15,54 +16,82 @@ export interface User {
   joinedDate?: string;
 }
 
+interface AuthResult {
+  success: boolean;
+  error?: string;
+  role?: string;
+}
+
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (
-    username: string,
-    password: string,
-  ) => { success: boolean; error?: string; role?: string };
+  login: (email: string, password: string) => Promise<AuthResult>;
   register: (data: {
-    username: string;
     password: string;
     name: string;
     email: string;
     role: "owner" | "customer";
-  }) => { success: boolean; error?: string; role?: string };
-  logout: () => void;
-  updateProfile: (data: Partial<User>) => void;
+  }) => Promise<AuthResult>;
+  logout: () => Promise<void>;
+  updateProfile: (data: Partial<User>) => Promise<void>;
 }
 
-// ─── Mock Users ───────────────────────────────────────────────────────────────
+// ─── Supabase client (lazy, browser-only) ────────────────────────────────────
 
-const MOCK_USERS: { username: string; password: string; user: User }[] = [
+function getSupabase() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) return null;
+  return createBrowserClient(url, key);
+}
+
+function mapUser(
+  sbUser: { id: string; email?: string },
+  profile: Database["public"]["Tables"]["profiles"]["Row"] | null,
+): User {
+  return {
+    id: sbUser.id,
+    email: sbUser.email ?? "",
+    name: profile?.full_name ?? sbUser.email?.split("@")[0] ?? "User",
+    role: (profile?.role as "owner" | "customer") ?? "customer",
+    avatar:
+      profile?.avatar_url ??
+      `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(
+        profile?.full_name ?? sbUser.email ?? "U",
+      )}`,
+    phone: profile?.phone ?? undefined,
+    joinedDate: profile?.created_at
+      ? new Date(profile.created_at).getFullYear().toString()
+      : undefined,
+  };
+}
+
+// ─── Dev-fallback mock users (used when Supabase env vars are absent) ─────────
+
+const MOCK_USERS: { email: string; password: string; user: User }[] = [
   {
-    username: "edwin",
+    email: "owner@demo.com",
     password: "admin",
     user: {
       id: "u1",
-      username: "edwin",
-      name: "Edwin",
-      email: "edwin@bookafeast.com",
-      role: "owner",
-      avatar:
-        "https://lh3.googleusercontent.com/aida-public/AB6AXuB9IZMaly5FVB7nBRvHyW168dCYQZ53kWXRADle5VIkqTtz2whP-1vItgmvf-5NF8zhn0bw2TRvrmJkmbpht6XOrFfJLdG2uw6cVxA41oO7CMPTgjbqcB709FiVgZTp0QGwk9Ci4xH9gCaUEJne9zD0Q5q2B82lHCku7J1mBp5m6tXk3fP70XRIOfztH2GT09LId_cZsLd3nVbMH8i8yHoHsY1lqAJFyIEhDE6RtB1lROnu2V6xZEFgIYLxUKZdAz0iGRR1I4iaiR0",
+      name: "Edwin (Demo)",
+      email: "owner@demo.com",
+      role: "owner" as const,
+      avatar: "",
       phone: "+46 70 123 4567",
       joinedDate: "2021",
     },
   },
   {
-    username: "sarah",
+    email: "customer@demo.com",
     password: "pass123",
     user: {
       id: "u2",
-      username: "sarah",
-      name: "Sarah",
-      email: "sarah@gmail.com",
-      role: "customer",
-      avatar:
-        "https://lh3.googleusercontent.com/aida-public/AB6AXuB9IZMaly5FVB7nBRvHyW168dCYQZ53kWXRADle5VIkqTtz2whP-1vItgmvf-5NF8zhn0bw2TRvrmJkmbpht6XOrFfJLdG2uw6cVxA41oO7CMPTgjbqcB709FiVgZTp0QGwk9Ci4xH9gCaUEJne9zD0Q5q2B82lHCku7J1mBp5m6tXk3fP70XRIOfztH2GT09LId_cZsLd3nVbMH8i8yHoHsY1lqAJFyIEhDE6RtB1lROnu2V6xZEFgIYLxUKZdAz0iGRR1I4iaiR0",
+      name: "Sarah (Demo)",
+      email: "customer@demo.com",
+      role: "customer" as const,
+      avatar: "",
       phone: "+46 73 987 6543",
       joinedDate: "2024",
     },
@@ -75,83 +104,152 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   isLoading: true,
   isAuthenticated: false,
-  login: () => ({ success: false }),
-  register: () => ({ success: false }),
-  logout: () => {},
-  updateProfile: () => {},
+  login: async () => ({ success: false }),
+  register: async () => ({ success: false }),
+  logout: async () => {},
+  updateProfile: async () => {},
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(() => {
-    if (typeof window === "undefined") return null;
-    try {
-      const stored = localStorage.getItem("bookafeast_user");
-      return stored ? JSON.parse(stored) : null;
-    } catch {
-      return null;
+  const [user, setUser] = useState<User | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Restore session on mount
+  useEffect(() => {
+    const supabase = getSupabase();
+    if (!supabase) {
+      try {
+        const stored = localStorage.getItem("bookafeast_user");
+        if (stored) setUser(JSON.parse(stored));
+      } catch {}
+      setIsLoading(false);
+      return;
     }
-  });
-  const [isLoading] = useState(false);
 
-  function login(username: string, password: string) {
-    const match = MOCK_USERS.find(
-      (u) =>
-        u.username.toLowerCase() === username.toLowerCase() &&
-        u.password === password,
-    );
-    if (!match)
-      return { success: false, error: "Invalid username or password" };
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
+      if (session?.user) {
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("*")
+          .eq("id", session.user.id)
+          .single();
+        setUser(mapUser(session.user, profile));
+      }
+      setIsLoading(false);
+    });
 
-    setUser(match.user);
-    localStorage.setItem("bookafeast_user", JSON.stringify(match.user));
-    return { success: true, role: match.user.role };
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (_, session) => {
+      if (session?.user) {
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("*")
+          .eq("id", session.user.id)
+          .single();
+        setUser(mapUser(session.user, profile));
+      } else {
+        setUser(null);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  async function login(email: string, password: string): Promise<AuthResult> {
+    const supabase = getSupabase();
+    if (!supabase) {
+      const match = MOCK_USERS.find(
+        (u) => u.email === email && u.password === password,
+      );
+      if (!match) return { success: false, error: "Invalid credentials" };
+      setUser(match.user);
+      localStorage.setItem("bookafeast_user", JSON.stringify(match.user));
+      return { success: true, role: match.user.role };
+    }
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+    if (error) return { success: false, error: error.message };
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", data.user.id)
+      .single();
+    const appUser = mapUser(data.user, profile);
+    setUser(appUser);
+    return { success: true, role: appUser.role };
   }
 
-  function register(data: {
-    username: string;
+  async function register(data: {
     password: string;
     name: string;
     email: string;
     role: "owner" | "customer";
-  }) {
-    // Check if username exists
-    const exists = MOCK_USERS.find(
-      (u) => u.username.toLowerCase() === data.username.toLowerCase(),
-    );
-    if (exists) return { success: false, error: "Username already taken" };
-
-    const newUser: User = {
-      id: `u${Date.now()}`,
-      username: data.username,
-      name: data.name,
+  }): Promise<AuthResult> {
+    const supabase = getSupabase();
+    if (!supabase) {
+      const newUser: User = {
+        id: `u${Date.now()}`,
+        name: data.name,
+        email: data.email,
+        role: data.role,
+        avatar: `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(data.name)}`,
+        joinedDate: new Date().getFullYear().toString(),
+      };
+      MOCK_USERS.push({
+        email: data.email,
+        password: data.password,
+        user: newUser,
+      });
+      setUser(newUser);
+      localStorage.setItem("bookafeast_user", JSON.stringify(newUser));
+      return { success: true, role: newUser.role };
+    }
+    const { data: authData, error } = await supabase.auth.signUp({
       email: data.email,
-      role: data.role,
-      avatar:
-        "https://lh3.googleusercontent.com/aida-public/AB6AXuB9IZMaly5FVB7nBRvHyW168dCYQZ53kWXRADle5VIkqTtz2whP-1vItgmvf-5NF8zhn0bw2TRvrmJkmbpht6XOrFfJLdG2uw6cVxA41oO7CMPTgjbqcB709FiVgZTp0QGwk9Ci4xH9gCaUEJne9zD0Q5q2B82lHCku7J1mBp5m6tXk3fP70XRIOfztH2GT09LId_cZsLd3nVbMH8i8yHoHsY1lqAJFyIEhDE6RtB1lROnu2V6xZEFgIYLxUKZdAz0iGRR1I4iaiR0",
-      joinedDate: new Date().getFullYear().toString(),
-    };
-
-    // In a real app, push to MOCK_USERS — for demo, just set and persist
-    MOCK_USERS.push({
-      username: data.username,
       password: data.password,
-      user: newUser,
+      options: { data: { full_name: data.name, role: data.role } },
     });
-    setUser(newUser);
-    localStorage.setItem("bookafeast_user", JSON.stringify(newUser));
-    return { success: true, role: newUser.role };
+    if (error) return { success: false, error: error.message };
+    if (!authData.user) return { success: false, error: "Sign-up failed" };
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("*")
+      .eq("id", authData.user.id)
+      .single();
+    const appUser = mapUser(authData.user, profile);
+    setUser(appUser);
+    return { success: true, role: appUser.role };
   }
 
-  function logout() {
+  async function logout(): Promise<void> {
+    const supabase = getSupabase();
+    if (supabase) {
+      await supabase.auth.signOut();
+    } else {
+      localStorage.removeItem("bookafeast_user");
+    }
     setUser(null);
-    localStorage.removeItem("bookafeast_user");
   }
 
-  function updateProfile(data: Partial<User>) {
+  async function updateProfile(data: Partial<User>): Promise<void> {
     if (!user) return;
     const updated = { ...user, ...data };
     setUser(updated);
-    localStorage.setItem("bookafeast_user", JSON.stringify(updated));
+    const supabase = getSupabase();
+    if (!supabase) {
+      localStorage.setItem("bookafeast_user", JSON.stringify(updated));
+      return;
+    }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (supabase.from("profiles") as any)
+      .update({
+        full_name: updated.name,
+        phone: updated.phone ?? null,
+        avatar_url: updated.avatar ?? null,
+      })
+      .eq("id", user.id);
   }
 
   return (
